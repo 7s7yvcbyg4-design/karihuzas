@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<title>Névhúzás</title>
+<meta name="claude:search" content="Titkos ajándékozós névhúzó oldal. A belépéshez be kell írni a saját nevet, majd egy gombbal ki lehet húzni egy másik nevet a listából, saját magadat soha nem kapod. Hét előre megadott névvel működik, ajándékhúzáshoz vagy Mikulás-sorsoláshoz hasonló.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f6f4ef;--card:#fff;--text:#1f1f1f;--muted:#6b6b6b;--accent:#c0392b;--accent-text:#fff;--border:#e2ddd2;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#17171a;--card:#222227;--text:#f1f1f1;--muted:#9a9aa3;--accent:#e5594a;--accent-text:#fff;--border:#33333a;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#17171a;--card:#222227;--text:#f1f1f1;--muted:#9a9aa3;--accent:#e5594a;--accent-text:#fff;--border:#33333a;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:18px;padding:28px 22px;width:100%;max-width:400px;text-align:center}
+h1{font-size:24px;margin:0 0 8px}
+p{color:var(--muted);margin:0 0 20px;line-height:1.4}
+input{width:100%;padding:14px;font-size:17px;border-radius:12px;border:1px solid var(--border);background:var(--bg);color:var(--text);margin-bottom:12px}
+button{width:100%;padding:14px;font-size:17px;font-weight:600;border:0;border-radius:12px;background:var(--accent);color:var(--accent-text);cursor:pointer}
+button:disabled{opacity:.6}
+.link{background:none;color:var(--muted);font-weight:400;font-size:14px;margin-top:12px;padding:8px}
+.err{color:var(--accent);min-height:20px;margin:0 0 8px;font-size:14px}
+.result{font-size:34px;font-weight:700;margin:18px 0;min-height:44px;word-break:break-word}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<div class="card">
+  <div id="login">
+    <h1>🎁 Névhúzás</h1>
+    <p>Írd be a neved a belépéshez.</p>
+    <input id="name" placeholder="A neved" autocomplete="off">
+    <div class="err" id="err"></div>
+    <button id="enter">Belépés</button>
+  </div>
+  <div id="draw" class="hidden">
+    <h1 id="hello"></h1>
+    <p id="sub">Nyomd meg a gombot, és húzz egy nevet!</p>
+    <div class="result" id="result">?</div>
+    <button id="go">Húzás</button>
+    <button class="link" id="out">Kilépés</button>
+  </div>
+</div>
+<script>
+// ÍRD ÁT a hét nevet itt:
+const NAMES=["Fédra","Jázmin","Imi","Dávid","Zsófi","Zsozso","Pityu"];
+// Ha új sorsolást szeretnél, változtasd meg ezt a számot:
+const SEED=2026;
+
+const norm=s=>s.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+function rng(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+// Rögzített körkörös párosítás: mindenki pontosan egy nevet kap, magát soha.
+const r=rng(SEED),order=NAMES.slice();
+for(let i=order.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[order[i],order[j]]=[order[j],order[i]]}
+const target={};order.forEach((n,i)=>target[n]=order[(i+1)%order.length]);
+
+const $=id=>document.getElementById(id);
+let me=null,db=null;
+const key=n=>"used/"+norm(n).replace(/[^a-z0-9]/g,"");
+const ls={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
+function show(name,done){
+  me=name;$("login").classList.add("hidden");$("draw").classList.remove("hidden");
+  $("hello").textContent="Szia, "+me+"!";
+  if(done){$("result").textContent="🎉 "+target[me];$("sub").textContent="Ezt a nevet húztad. Tartsd titokban!";$("go").disabled=true;$("go").textContent="Már húztál"}
+  else{$("result").textContent="?";$("sub").textContent="Nyomd meg a gombot, és húzz egy nevet!";$("go").disabled=false;$("go").textContent="Húzás"}
+}
+async function login(){
+  const found=NAMES.find(n=>norm(n)===norm($("name").value));
+  if(!found){$("err").textContent="Ez a név nincs a listán.";return}
+  $("enter").disabled=true;$("err").textContent="";
+  try{
+    if(db){
+      const ref=db.doc(key(found)),snap=await ref.get();
+      if(snap.exists){$("err").textContent="Ezzel a névvel már beléptek, nem lehet még egyszer.";return}
+      await ref.set({at:Date.now()});
+    }else if(ls.get("huzas-"+norm(found))){$("err").textContent="Ezzel a névvel már beléptek.";return}
+    ls.set("huzas-"+norm(found),"1");ls.set("huzas-me",found);
+    show(found,false);
+  }catch(e){$("err").textContent="Hiba történt, próbáld újra."}
+  finally{$("enter").disabled=false}
+}
+$("enter").onclick=login;
+$("name").addEventListener("keydown",e=>{if(e.key==="Enter")login()});
+$("go").onclick=()=>{
+  $("go").disabled=true;
+  const others=NAMES.filter(n=>n!==me);let k=0;
+  const t=setInterval(()=>{$("result").textContent=others[k++%others.length]},90);
+  setTimeout(()=>{clearInterval(t);ls.set("huzas-done-"+norm(me),"1");show(me,true)},2200);
+};
+$("out").onclick=()=>{me=null;$("name").value="";$("draw").classList.add("hidden");$("login").classList.remove("hidden")};
+// Ugyanazon az eszközön visszatöltjük, ha valaki már húzott
+const saved=ls.get("huzas-me");
+if(saved&&NAMES.includes(saved)&&ls.get("huzas-done-"+norm(saved)))show(saved,true);
+// Közös adatbázis és tulajdonosi visszaállítás
+(async()=>{
+  try{
+    if(!window.claude)return;
+    db=await claude.use("db");
+    const user=await claude.use("user");
+    if(db&&user&&await user.isOwner()){
+      const b=document.createElement("button");b.className="link";b.textContent="Tulajdonos: belépések visszaállítása";
+      b.onclick=async()=>{
+        if(b.dataset.s!=="1"){b.dataset.s="1";b.textContent="Biztos? Nyomd meg még egyszer";return}
+        b.disabled=true;
+        try{const q=await db.collection("used").get();await Promise.all(q.docs.map(d=>db.doc("used/"+d.id).delete()))}catch(e){}
+        NAMES.forEach(n=>{ls.del("huzas-"+norm(n));ls.del("huzas-done-"+norm(n))});ls.del("huzas-me");
+        b.textContent="Visszaállítva";
+      };
+      document.querySelector(".card").appendChild(b);
+    }
+  }catch(e){}
+})();
+</script>
+</body>
+</html>
